@@ -1,0 +1,64 @@
+﻿ШПАРГАЛКА К ЗАЩИТЕ МИДКИ (каждый отвечает один, 25 баллов)
+
+1. ВАЛИДАТОРЫ (файл schema/create_collections.js)
+bsonType   тип поля: string, number, date, objectId, bool, array, object
+required   какие поля обязательны
+enum       разрешены только эти значения
+minimum / maximum       границы числа
+minItems / maxItems     сколько элементов в массиве
+strict + error          проверять каждую вставку и каждое изменение, неправильное отклонить
+
+titles         genres: 1-5 разных жанров, durationMin 1-600, ratingAvg 0-10
+users          внутри subscription свои required и enum: basic / standard / premium
+watch_history  userId и titleId типа objectId, progressMin 0-600, completed bool
+ratings        score 1-10
+
+Почему number, а не int?  mongosh сохраняет 120 как int, а дробь как double. number принимает оба.
+Зачем уникальный индекс?  Валидатор видит только один документ и не заметит второй такой же.
+"A validator checks one document. A unique index checks the whole collection."
+
+2. ЗАПРОСЫ
+q01 страница фильма: findOne по _id, projection выбирает поля, $round округляет рейтинг
+q02 сохранить минуту: $set меняет; upsert создаёт запись, если её нет; $setOnInsert работает только при создании
+q03 недосмотренное: completed: false, sort -1 = новые сверху, limit 10
+q04 поиск: $or = хотя бы одно условие, $in = один из жанров, $lte = не больше 120
+q05 подписка: "subscription.status" с точкой = поле вложенного объекта, $gt = дата позже сегодняшней
+q06 оценка: insertOne в ratings, потом $inc +1 к количеству и новый средний рейтинг в titles
+q07 смена подписки: $set, writeConcern majority = ждём подтверждения большинства серверов
+q08 топ месяца: $match отбирает, $group считает, $sort + $limit берут 5, $lookup достаёт фильм по ссылке
+q09 новые фильмы: insertMany
+q10 удалить из истории: deleteOne
+q11 переименовать: updateOne в titles, updateMany во всех копиях, $ne = где имя ещё старое
+q12 новинки: sort _id -1, потому что ObjectId начинается со времени создания
+q13 на вечер: $and = оба условия, $nor = ни одно из них, $not = наоборот, $ne = не равно
+
+3. ИЗМЕНИТЬ ЗАПРОС ПРИ ПРЕПОДАВАТЕЛЕ
+Только 3 записи в q03:               limit(10)  ->  limit(3)
+Сначала старые в q03:                { lastWatchedAt: -1 }  ->  { lastWatchedAt: 1 }
+Досмотренные в q03:                  completed: false  ->  completed: true
+Больше 60 минут просмотрено в q03:   добавить  progressMin: { $gt: 60 }
+Другой жанр в q04:                   $in: ["Drama", "Action"]
+Короче 90 минут в q04:               $lte: 120  ->  $lte: 90
+Ноябрь вместо декабря в q08:         ISODate("2026-11-01")  и  ISODate("2026-12-01")
+Топ 10 в q08:                        $limit: 10
+Сохрани файл и запусти снова: mongosh "mongodb://localhost:27017/streaming" --quiet queries/midterm/q03.js
+
+4. ВОПРОСЫ ПРО МОДЕЛЬ
+Почему subscription внутри users?
+"We always read it together with the user, it is small, and there is only one."
+Почему watch_history отдельно?
+"It grows without limit and changes every minute."
+Зачем копия titleName?
+"Continue watching reads one collection and needs no $lookup."
+Что если второй шаг q11 упал?
+"Some records show the old name. We run the file again, and $ne finds them."
+Что если второй шаг q06 упал?
+"The rating is saved, but the average is old. We calculate it again from ratings."
+Что изменилось после A3?
+"The model is the same. We added the unique indexes and store the exact average."
+Что если пользователь сможет иметь несколько профилей?
+"We would add an array profiles in users and profileId in watch_history."
+
+5. СОБРАТЬ БАЗУ С НУЛЯ
+Открой README.md и выполняй шаги 0-4 по порядку. В шаге 4 последние семь строк должны заканчиваться на 0.
+Прорепетируй это 2-3 раза: без этого технические баллы режут вдвое.
